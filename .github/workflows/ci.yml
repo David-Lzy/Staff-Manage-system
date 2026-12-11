@@ -1,0 +1,44 @@
+name: Build and verify Staff Studio
+on:
+  push:
+    branches: [master, main, 'codex/**']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install locked frontend dependencies
+        run: npm ci --prefix frontend
+      - name: Verify generated API types and frontend build
+        run: |
+          npm run generate:api --prefix frontend
+          git diff --exit-code -- frontend/src/lib/api.generated.ts
+          npm run build --prefix frontend
+      - name: Install Chromium for browser tests
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+      - name: Build production image and run C++ unit tests
+        run: ./scripts/docker.sh build -t staff-studio:local .
+      - name: Exercise real database, deterministic AI and two browsers
+        run: ./scripts/test.sh --skip-build
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-test-results
+          path: |
+            frontend/playwright-report
+            frontend/test-results
+          retention-days: 7
